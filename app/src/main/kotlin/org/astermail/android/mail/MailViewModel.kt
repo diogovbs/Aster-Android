@@ -1557,6 +1557,7 @@ class MailViewModel @Inject constructor(
     }
 
     fun on_process_foreground() {
+        val held = held_for_unlock()
         wake_stuck_rows()
         val since = backgrounded_at_ms
         backgrounded_at_ms = 0L
@@ -1570,7 +1571,7 @@ class MailViewModel @Inject constructor(
         if (long_away) refresh_stats_after_return(stale = true) else refresh_stats_after_return()
         resume_open_thread()
         if (s.is_loading_more || s.is_refreshing) return
-        if (!list_sync_due(s, now) || held_for_unlock()) return
+        if (held || !list_sync_due(s, now)) return
         resume_stale = false
         _inbox_state.update { it.copy(list_stale_since = now) }
         start_wake_sync(replace_stale = true)
@@ -1578,7 +1579,7 @@ class MailViewModel @Inject constructor(
 
     private fun held_for_unlock(): Boolean {
         if (!sync_paused()) return false
-        resume_stale = true
+        unlock_check_due = true
         return true
     }
 
@@ -2392,12 +2393,14 @@ class MailViewModel @Inject constructor(
 
     @Volatile private var resume_stale = false
 
+    @Volatile private var unlock_check_due = false
+
     fun refresh_on_resume(folder: String) {
         val current = _inbox_state.value
         val same_folder = current.current_folder == folder
         if (foreground_refresh_recent() && same_folder && !resume_stale) return
         refresh_stats_after_return()
-        if (same_folder && (!list_sync_due(current, override_clock_ms()) || held_for_unlock())) return
+        if (same_folder && (held_for_unlock() || !list_sync_due(current, override_clock_ms()))) return
         resume_stale = false
         if (same_folder && current.list_loaded_at > 0L && current.items.isNotEmpty() && !current.is_loading) {
             silent_revalidate(folder)
@@ -2411,7 +2414,7 @@ class MailViewModel @Inject constructor(
         if (foreground_refresh_recent() && !resume_stale) return
         refresh_stats_after_return()
         val s = _inbox_state.value
-        if (!inbox_busy(s) && list_sync_due(s, override_clock_ms()) && !held_for_unlock()) {
+        if (!held_for_unlock() && !inbox_busy(s) && list_sync_due(s, override_clock_ms())) {
             resume_stale = false
             silent_revalidate(s.current_folder)
             retry_resume_revalidate(s.current_folder)
@@ -2471,14 +2474,16 @@ class MailViewModel @Inject constructor(
                 if (sync_paused()) return@launch
             }
             val s = _inbox_state.value
+            val unlocked = unlock_check_due
+            unlock_check_due = false
             if (!live_change_pending &&
-                (silent_revalidate_job?.isActive == true || !list_sync_due(s, override_clock_ms(), reconnect = true))
+                (silent_revalidate_job?.isActive == true || !list_sync_due(s, override_clock_ms(), reconnect = !unlocked))
             ) {
                 return@launch
             }
             live_change_pending = false
-            resume_stale = false
             silent_revalidate(s.current_folder)
+            if (unlocked) retry_resume_revalidate(s.current_folder)
         }
     }
 
