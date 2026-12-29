@@ -32,7 +32,7 @@ class PgpProviderTest {
     private class FreshCryptoLoader(parent: ClassLoader) : ClassLoader(parent) {
         override fun loadClass(name: String, resolve: Boolean): Class<*> {
             if (!name.startsWith("org.astermail.android.crypto.")) return super.loadClass(name, resolve)
-            return synchronized(getClassLoadingLock(name)) {
+            return synchronized(this) {
                 findLoadedClass(name) ?: run {
                     val bytes = parent.getResourceAsStream(name.replace('.', '/') + ".class")
                         ?.use { it.readBytes() }
