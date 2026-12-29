@@ -27,6 +27,7 @@ import android.net.NetworkCapabilities
 import android.os.PowerManager
 import io.mockk.every
 import io.mockk.mockk
+import org.astermail.android.api.network.low_network_state
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -40,10 +41,14 @@ class MobilePreloadTest {
         data_saver: Boolean = false,
         power_save: Boolean = false,
         online: Boolean = true,
+        cellular: Boolean = true,
+        broken: Boolean = false,
+        sdk: Int = 35,
     ): Boolean {
         val network = mockk<Network>()
         val capabilities = mockk<NetworkCapabilities> {
-            every { hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_ROAMING) } returns !roaming
+            every { hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_ROAMING) } returns (sdk < 28 || !roaming)
+            every { hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) } returns cellular
         }
         val connectivity = mockk<ConnectivityManager> {
             every { activeNetwork } returns if (online) network else null
@@ -53,14 +58,17 @@ class MobilePreloadTest {
             } else {
                 ConnectivityManager.RESTRICT_BACKGROUND_STATUS_DISABLED
             }
-            every { getNetworkCapabilities(network) } returns capabilities
+            every { getNetworkCapabilities(network) } answers {
+                if (broken) throw SecurityException("package mismatch") else capabilities
+            }
+            every { activeNetworkInfo } returns mockk { every { isRoaming } returns roaming }
         }
         val power = mockk<PowerManager> { every { isPowerSaveMode } returns power_save }
         val context = mockk<Context> {
             every { getSystemService(Context.POWER_SERVICE) } returns power
             every { getSystemService(Context.CONNECTIVITY_SERVICE) } returns connectivity
         }
-        return message_preload_allowed(context) { setting }
+        return message_preload_allowed(context, sdk) { setting }
     }
 
     @Test
@@ -86,6 +94,33 @@ class MobilePreloadTest {
         assertFalse(allowed(power_save = true))
         assertFalse(allowed(metered = false, power_save = true))
         assertFalse(allowed(online = false))
+    }
+
+    @Test
+    fun `roaming is noticed on android 8`() {
+        assertTrue(allowed(sdk = 26))
+        assertFalse(allowed(sdk = 26, roaming = true))
+    }
+
+    @Test
+    fun `a metered hotspot is not mobile data`() {
+        assertFalse(allowed(cellular = false))
+    }
+
+    @Test
+    fun `a connection that cannot be read does not load ahead`() {
+        assertFalse(allowed(broken = true))
+    }
+
+    @Test
+    fun `a slow mobile link is left to the message being opened`() {
+        try {
+            low_network_state.note_timeout()
+            assertFalse(allowed())
+            assertTrue(allowed(metered = false))
+        } finally {
+            low_network_state.reset()
+        }
     }
 
     @Test

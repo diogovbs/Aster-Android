@@ -22,7 +22,9 @@ package org.astermail.android.mail
 
 import android.content.Context
 import android.net.ConnectivityManager
+import android.net.Network
 import android.net.NetworkCapabilities
+import android.os.Build
 import android.os.PowerManager
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -60,6 +62,7 @@ object mobile_preload_pref {
 
 internal fun message_preload_allowed(
     context: Context,
+    sdk: Int = Build.VERSION.SDK_INT,
     on_mobile_data: () -> Boolean = {
         mobile_preload_pref.ensure_loaded(context)
         mobile_preload_pref.enabled.value
@@ -68,12 +71,26 @@ internal fun message_preload_allowed(
     if (low_network_state.active()) return false
     val power = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
     if (power?.isPowerSaveMode == true) return false
-    val connectivity = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
-        ?: return false
+    val connectivity = connectivity_of(context) ?: return false
     val network = connectivity.activeNetwork ?: return false
     if (!connectivity.isActiveNetworkMetered) return true
-    if (!on_mobile_data()) return false
+    if (low_network_state.extend_timeouts() || !on_mobile_data()) return false
+    return runCatching { mobile_data_preload_allowed(connectivity, network, sdk) }.getOrDefault(false)
+}
+
+internal fun on_metered_network(context: Context): Boolean =
+    runCatching { connectivity_of(context)?.isActiveNetworkMetered }.getOrNull() == true
+
+private fun connectivity_of(context: Context): ConnectivityManager? =
+    context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+
+private fun mobile_data_preload_allowed(connectivity: ConnectivityManager, network: Network, sdk: Int): Boolean {
     if (connectivity.restrictBackgroundStatus == ConnectivityManager.RESTRICT_BACKGROUND_STATUS_ENABLED) return false
-    return connectivity.getNetworkCapabilities(network)
-        ?.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_ROAMING) == true
+    val capabilities = connectivity.getNetworkCapabilities(network) ?: return false
+    if (!capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)) return false
+    if (sdk >= Build.VERSION_CODES.P) {
+        return capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_ROAMING)
+    }
+    @Suppress("DEPRECATION")
+    return connectivity.activeNetworkInfo?.isRoaming == false
 }
