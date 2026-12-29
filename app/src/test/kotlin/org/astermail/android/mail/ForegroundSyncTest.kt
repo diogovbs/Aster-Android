@@ -555,8 +555,9 @@ class ForegroundSyncTest {
         vm.on_process_foreground()
         assertTrue(list_count_refreshing(vm.inbox_state.value))
         vm.refresh()
-        advanceUntilIdle()
+        runCurrent()
 
+        assertFalse(vm.inbox_state.value.is_refreshing)
         assertFalse(list_count_refreshing(vm.inbox_state.value))
     }
 
