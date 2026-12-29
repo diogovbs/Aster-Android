@@ -37,7 +37,7 @@ internal class PgpWarmUp(
 internal val pgp_warm_up = PgpWarmUp(
     launch = { work ->
         Thread({
-            android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND)
+            android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_DEFAULT)
             work()
         }, "aster-pgp-warm").start()
     },
