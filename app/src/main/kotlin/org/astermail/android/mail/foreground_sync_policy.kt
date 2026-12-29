@@ -31,14 +31,21 @@ internal fun wake_sync_due(list_loaded_at: Long, last_wake_at: Long, now: Long):
     return true
 }
 
+internal const val RECONNECT_SYNC_COOLDOWN_MS = 30 * 60_000L
+internal const val RETURN_SYNC_MAX_ROWS = 300
+
+internal fun open_sync_window_ms(reconnect: Boolean, rows: Int): Long =
+    if (reconnect || rows > RETURN_SYNC_MAX_ROWS) RECONNECT_SYNC_COOLDOWN_MS else WAKE_SYNC_FRESH_MS
+
 internal fun open_sync_due(
     list_loaded_at: Long,
     announced: Boolean,
     has_items: Boolean,
     has_error: Boolean,
     now: Long,
+    window_ms: Long,
 ): Boolean = announced || !has_items || has_error || list_loaded_at <= 0L ||
-    now - list_loaded_at !in 0L until WAKE_SYNC_FRESH_MS
+    now - list_loaded_at !in 0L until window_ms
 
 internal enum class resume_thread_action { keep, merge, reload }
 
