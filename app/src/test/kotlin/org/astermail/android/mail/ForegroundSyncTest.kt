@@ -443,7 +443,30 @@ class ForegroundSyncTest {
     }
 
     @Test
-    fun `a return within 30 minutes keeps the list without fetching it`() = runTest {
+    fun `a return to a list older than 30 seconds fetches it once even when the counts match`() = runTest {
+        val calls = serve({ Result.success(page("a")) }, { Result.success(page("new")) })
+        coEvery { repository.get_stats() } returns Result.success(MailUserStatsResponse(inbox = 1, unread = 1))
+        vm.load_inbox("inbox")
+        vm.load_stats(force = true)
+        advanceUntilIdle()
+
+        vm.on_process_background()
+        clock += 5 * 60_000L
+        vm.on_process_foreground()
+        assertFalse(vm.inbox_state.value.is_loading)
+        assertFalse(vm.inbox_state.value.is_refreshing)
+        assertEquals(listOf("a"), vm.inbox_state.value.items.map { it.id })
+        vm.refresh_on_resume("inbox")
+        vm.refresh_after_background()
+        vm.on_live_sync_event(LiveSyncEvent.connected)
+        advanceUntilIdle()
+
+        assertEquals(2, calls())
+        assertEquals("new", vm.inbox_state.value.items.first().id)
+    }
+
+    @Test
+    fun `a glance at another app fetches a list that was already older than 30 seconds`() = runTest {
         val calls = serve({ Result.success(page("a")) }, { Result.success(page("new", "a")) })
         vm.load_inbox("inbox")
         advanceUntilIdle()
@@ -454,16 +477,6 @@ class ForegroundSyncTest {
         vm.on_process_foreground()
         vm.refresh_on_resume("inbox")
         vm.refresh_after_background()
-        vm.on_live_sync_event(LiveSyncEvent.connected)
-        advanceUntilIdle()
-
-        assertEquals(1, calls())
-        assertEquals(listOf("a"), vm.inbox_state.value.items.map { it.id })
-
-        clock += 31 * 60_000L
-        vm.on_process_background()
-        clock += 8_000L
-        vm.on_process_foreground()
         advanceUntilIdle()
 
         assertEquals(2, calls())
@@ -471,7 +484,7 @@ class ForegroundSyncTest {
     }
 
     @Test
-    fun `mail announced while away is fetched on return inside the cooldown`() = runTest {
+    fun `mail announced while away is fetched on return right after a sync`() = runTest {
         val calls = serve({ Result.success(page("a")) }, { Result.success(page("new", "a")) })
         vm.load_inbox("inbox")
         advanceUntilIdle()
@@ -492,7 +505,7 @@ class ForegroundSyncTest {
     }
 
     @Test
-    fun `changed counts on return fetch the list inside the cooldown`() = runTest {
+    fun `changed counts on return fetch the list once`() = runTest {
         val calls = serve({ Result.success(page("a", "b")) }, { Result.success(page("b")) })
         coEvery { repository.get_stats() } returns Result.success(MailUserStatsResponse(inbox = 2, unread = 2))
         vm.load_inbox("inbox")
