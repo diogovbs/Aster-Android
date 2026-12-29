@@ -484,6 +484,83 @@ class ForegroundSyncTest {
     }
 
     @Test
+    fun `a return behind the app lock waits for the unlock to fetch the list`() = runTest {
+        val calls = serve({ Result.success(page("a")) }, { Result.success(page("new", "a")) })
+        vm.load_inbox("inbox")
+        advanceUntilIdle()
+
+        vm.on_process_background()
+        clock += 5 * 60_000L
+        every { repository.session_locked() } returns true
+        vm.on_process_foreground()
+        vm.refresh_on_resume("inbox")
+        vm.refresh_after_background()
+        advanceUntilIdle()
+        assertEquals(1, calls())
+
+        every { repository.session_locked() } returns false
+        vm.on_live_sync_event(LiveSyncEvent.connected)
+        advanceUntilIdle()
+        assertEquals(2, calls())
+        assertEquals("new", vm.inbox_state.value.items.first().id)
+
+        clock += 60_000L
+        vm.on_live_sync_event(LiveSyncEvent.connected)
+        advanceUntilIdle()
+        assertEquals(2, calls())
+    }
+
+    @Test
+    fun `a dropped connection does not fetch the list each time it comes back`() = runTest {
+        val calls = serve({ Result.success(page("a")) })
+        vm.load_inbox("inbox")
+        advanceUntilIdle()
+
+        repeat(5) {
+            clock += 60_000L
+            vm.on_live_sync_event(LiveSyncEvent.connected)
+            advanceUntilIdle()
+        }
+
+        assertEquals(1, calls())
+    }
+
+    @Test
+    fun `a glance at another app leaves a long scrolled list alone`() = runTest {
+        val ids = Array(301) { "row_$it" }
+        val calls = serve({ Result.success(page(*ids)) })
+        vm.load_inbox("inbox")
+        advanceUntilIdle()
+
+        clock += 60_000L
+        vm.on_process_background()
+        clock += 8_000L
+        vm.on_process_foreground()
+        vm.refresh_on_resume("inbox")
+        vm.refresh_after_background()
+        advanceUntilIdle()
+
+        assertEquals(1, calls())
+        assertEquals(301, vm.inbox_state.value.items.size)
+    }
+
+    @Test
+    fun `a failed pull to refresh after a return does not leave the count refreshing`() = runTest {
+        serve({ Result.success(page("a")) }, { Result.failure(java.io.IOException("offline")) })
+        vm.load_inbox("inbox")
+        advanceUntilIdle()
+
+        vm.on_process_background()
+        clock += 5 * 60_000L
+        vm.on_process_foreground()
+        assertTrue(list_count_refreshing(vm.inbox_state.value))
+        vm.refresh()
+        advanceUntilIdle()
+
+        assertFalse(list_count_refreshing(vm.inbox_state.value))
+    }
+
+    @Test
     fun `mail announced while away is fetched on return right after a sync`() = runTest {
         val calls = serve({ Result.success(page("a")) }, { Result.success(page("new", "a")) })
         vm.load_inbox("inbox")
