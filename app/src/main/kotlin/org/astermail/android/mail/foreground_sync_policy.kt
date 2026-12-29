@@ -31,8 +31,6 @@ internal fun wake_sync_due(list_loaded_at: Long, last_wake_at: Long, now: Long):
     return true
 }
 
-internal const val OPEN_SYNC_COOLDOWN_MS = 30 * 60_000L
-
 internal fun open_sync_due(
     list_loaded_at: Long,
     announced: Boolean,
@@ -40,7 +38,7 @@ internal fun open_sync_due(
     has_error: Boolean,
     now: Long,
 ): Boolean = announced || !has_items || has_error || list_loaded_at <= 0L ||
-    now - list_loaded_at !in 0L until OPEN_SYNC_COOLDOWN_MS
+    now - list_loaded_at !in 0L until WAKE_SYNC_FRESH_MS
 
 internal enum class resume_thread_action { keep, merge, reload }
 
