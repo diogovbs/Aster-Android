@@ -2514,6 +2514,10 @@ fun InboxScreen(
                 warm_body_web_view(ready = !skeleton_now && !rows_deriving && threads.isNotEmpty()) {
                     list_state.isScrollInProgress
                 }
+                val rows_shown = !skeleton_now && threads.isNotEmpty()
+                LaunchedEffect(rows_shown) {
+                    if (rows_shown) org.astermail.android.crypto.pgp_warm_up.start()
+                }
                 val first_frame_ready = org.astermail.android.ui.common.inbox_first_frame_ready(
                     state_matches_folder = state_matches_folder,
                     has_rows = threads.isNotEmpty(),
