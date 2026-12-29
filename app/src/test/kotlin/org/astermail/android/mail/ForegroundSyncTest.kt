@@ -511,6 +511,48 @@ class ForegroundSyncTest {
     }
 
     @Test
+    fun `time spent on the lock screen counts toward the check after unlocking`() = runTest {
+        val calls = serve({ Result.success(page("a")) }, { Result.success(page("new", "a")) })
+        vm.load_inbox("inbox")
+        advanceUntilIdle()
+
+        vm.on_process_background()
+        clock += 20_000L
+        every { repository.session_locked() } returns true
+        vm.on_process_foreground()
+        advanceUntilIdle()
+        clock += 10 * 60_000L
+        every { repository.session_locked() } returns false
+        vm.on_live_sync_event(LiveSyncEvent.connected)
+        advanceUntilIdle()
+
+        assertEquals(2, calls())
+    }
+
+    @Test
+    fun `a failed check after unlocking is tried again`() = runTest {
+        val calls = serve(
+            { Result.success(page("a")) },
+            { Result.failure(java.io.IOException("offline")) },
+            { Result.success(page("new", "a")) },
+        )
+        vm.load_inbox("inbox")
+        advanceUntilIdle()
+
+        vm.on_process_background()
+        clock += 5 * 60_000L
+        every { repository.session_locked() } returns true
+        vm.on_process_foreground()
+        advanceUntilIdle()
+        every { repository.session_locked() } returns false
+        vm.on_live_sync_event(LiveSyncEvent.connected)
+        advanceUntilIdle()
+
+        assertEquals(3, calls())
+        assertEquals("new", vm.inbox_state.value.items.first().id)
+    }
+
+    @Test
     fun `a dropped connection does not fetch the list each time it comes back`() = runTest {
         val calls = serve({ Result.success(page("a")) })
         vm.load_inbox("inbox")
