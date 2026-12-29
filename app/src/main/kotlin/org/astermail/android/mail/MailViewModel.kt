@@ -3804,15 +3804,7 @@ class MailViewModel @Inject constructor(
         }
     }
 
-    private fun preload_allowed(): Boolean {
-        if (org.astermail.android.api.network.low_network_state.active()) return false
-        val power = context.getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager
-        if (power?.isPowerSaveMode == true) return false
-        val connectivity = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager
-            ?: return false
-        if (connectivity.activeNetwork == null) return false
-        return !connectivity.isActiveNetworkMetered
-    }
+    private fun preload_allowed(): Boolean = message_preload_allowed(context)
 
     private fun forget_missing_search_item(item_id: String) {
         _search_state.update { state -> state.copy(all_items = state.all_items.filterNot { it.id == item_id }) }
